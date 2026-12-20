@@ -1,153 +1,151 @@
 import { useMemo, useRef, useState } from "react";
-import { lightest, sweep, tubeAt, type Constants, type DiameterMode, type Tube } from "./calc";
-
-const D_MIN = 20;
-const D_MAX = 120;
-
-type Metric = "mass" | "plies" | "ei";
-const METRICS: { id: Metric; label: string; unit: string; get: (t: Tube) => number; dec: number }[] = [
-  { id: "mass", label: "重量", unit: "kg", get: (t) => t.mass, dec: 3 },
-  { id: "plies", label: "積層数", unit: "層", get: (t) => t.plies, dec: 0 },
-  { id: "ei", label: "実際のEI", unit: "kN·m²", get: (t) => t.EI, dec: 2 },
-];
+import { pointsFor, type Constants, type DiameterMode, type FixedKind, type Tube } from "./calc";
 
 const fmt = (v: number, dec: number) =>
   v.toLocaleString("ja-JP", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
-function niceTicks(max: number, n = 5): number[] {
-  if (!(max > 0)) return [0, 1];
-  const step0 = max / n;
+interface GraphSpec {
+  id: FixedKind;
+  tab: string;
+  fixedLabel: string;
+  fixedUnit: string;
+  fixedMin: number;
+  fixedMax: number;
+  fixedStep: number;
+  fixedDec: number;
+  xLabel: string;
+  yLabel: string;
+  x: (t: Tube) => number;
+  y: (t: Tube) => number;
+  xDec: number;
+  yDec: number;
+}
+
+const GRAPHS: GraphSpec[] = [
+  {
+    id: "diameter", tab: "径固定", fixedLabel: "径", fixedUnit: "mm",
+    fixedMin: 20, fixedMax: 120, fixedStep: 0.5, fixedDec: 1,
+    xLabel: "重量 [kg]", yLabel: "剛性 EI [kN·m²]",
+    x: (t) => t.mass, y: (t) => t.EI, xDec: 2, yDec: 1,
+  },
+  {
+    id: "mass", tab: "重量固定", fixedLabel: "重量", fixedUnit: "kg",
+    fixedMin: 0.2, fixedMax: 3, fixedStep: 0.05, fixedDec: 2,
+    xLabel: "径 [mm]", yLabel: "剛性 EI [kN·m²]",
+    x: (t) => t.axisD, y: (t) => t.EI, xDec: 0, yDec: 1,
+  },
+  {
+    id: "stiffness", tab: "剛性固定", fixedLabel: "剛性 EI", fixedUnit: "kN·m²",
+    fixedMin: 1, fixedMax: 40, fixedStep: 0.1, fixedDec: 2,
+    xLabel: "径 [mm]", yLabel: "重量 [kg]",
+    x: (t) => t.axisD, y: (t) => t.mass, xDec: 0, yDec: 2,
+  },
+];
+
+function niceTicks(min: number, max: number, n = 5): number[] {
+  if (!(max > min)) return [min, min + 1];
+  const step0 = (max - min) / n;
   const mag = Math.pow(10, Math.floor(Math.log10(step0)));
-  const norm = step0 / mag;
-  const step = norm < 1.5 ? mag : norm < 3 ? 2 * mag : norm < 7 ? 5 * mag : 10 * mag;
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) ?? 10 * mag;
   const out: number[] = [];
-  for (let v = 0; v <= max + step * 0.5; v += step) out.push(Math.round((v / step)) * step);
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
   return out;
 }
 
 export default function App() {
   const [mode, setMode] = useState<DiameterMode>("inner");
-  const [metric, setMetric] = useState<Metric>("mass");
-  // 選んだ管は内径で保持する。方式を切り替えても同じ管を指す。
-  const [selectedDi, setSelectedDi] = useState(58);
-  const [constText, setConstText] = useState<Record<keyof Constants, string>>({
-    targetEI: "10.89",
-    E: "135",
-    rho: "1600",
-    L: "3.5",
-    ply: "0.15",
-    minPlies: "3",
-  });
-  const constants: Constants = useMemo(
-    () => ({
-      targetEI: parseFloat(constText.targetEI) || 0,
-      E: parseFloat(constText.E) || 0,
-      rho: parseFloat(constText.rho) || 0,
-      L: parseFloat(constText.L) || 0,
-      ply: parseFloat(constText.ply) || 0,
-      minPlies: Math.max(1, Math.round(parseFloat(constText.minPlies) || 1)),
-    }),
-    [constText],
-  );
+  const [kind, setKind] = useState<FixedKind>("stiffness");
+  const [fixed, setFixed] = useState<Record<FixedKind, number>>({ diameter: 58, mass: 1.0, stiffness: 10.89 });
+  const [selPlies, setSelPlies] = useState(7);
+  const [c, setC] = useState<Constants>({ E: 135, rho: 1600, L: 3.5, ply: 0.15 });
+  const svgRef = useRef<SVGSVGElement>(null);
 
-  const points = useMemo(() => sweep(mode, constants, D_MIN, D_MAX, 0.5), [mode, constants]);
-  const best = useMemo(() => lightest(mode, constants, D_MIN, D_MAX), [mode, constants]);
-  const selected: Tube | null = useMemo(() => {
-    // 内径で保持した管を、今の方式の横軸の値に直して引き直す
-    const asInner = tubeAt(selectedDi, "inner", constants);
-    if (!asInner) return null;
-    return tubeAt(mode === "inner" ? asInner.Di : asInner.Do, mode, constants);
-  }, [selectedDi, mode, constants]);
+  const spec = GRAPHS.find((g) => g.id === kind)!;
+  const points = useMemo(() => pointsFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
+  const sel = points.find((p) => p.plies === selPlies) ?? points[0];
 
-  const m = METRICS.find((x) => x.id === metric)!;
-  const axisLabel = mode === "inner" ? "内径 Di" : "外径 Do";
-
-  const selectAxis = (axisD: number) => {
-    const tube = tubeAt(Math.min(D_MAX, Math.max(D_MIN, axisD)), mode, constants);
-    if (tube) setSelectedDi(Math.round(tube.Di * 100) / 100);
-  };
-
-  // ---- chart geometry ----
   const W = 560;
   const H = 380;
   const ml = 56;
   const mr = 16;
-  const mt = 18;
-  const mb = 48;
-  const pw = W - ml - mr;
-  const ph = H - mt - mb;
-  const ymaxRaw = Math.max(...points.map((p) => m.get(p)), 0);
-  const yticks = niceTicks(ymaxRaw * 1.05);
-  const ymax = yticks[yticks.length - 1] || 1;
-  const X = (d: number) => ml + ((d - D_MIN) / (D_MAX - D_MIN)) * pw;
-  const Y = (v: number) => mt + ph - (v / ymax) * ph;
-  const path = points.map((p, i) => `${i ? "L" : "M"}${X(p.axisD).toFixed(1)} ${Y(m.get(p)).toFixed(1)}`).join(" ");
-  const svgRef = useRef<SVGSVGElement>(null);
-  const dragging = useRef(false);
-  const pointerAxis = (ev: React.PointerEvent) => {
+  const mt = 14;
+  const mb = 44;
+  const xs = points.map(spec.x);
+  const ys = points.map(spec.y);
+  const xMin = Math.min(...xs);
+  const xMax = Math.max(...xs);
+  const yMin = Math.min(...ys);
+  const yMax = Math.max(...ys);
+  const xPad = (xMax - xMin) * 0.06 || 1;
+  const yPad = (yMax - yMin) * 0.08 || 1;
+  const xa = xMin - xPad;
+  const xb = xMax + xPad;
+  const ya = Math.max(0, yMin - yPad);
+  const yb = yMax + yPad;
+  const X = (v: number) => ml + ((v - xa) / (xb - xa)) * (W - ml - mr);
+  const Y = (v: number) => H - mb - ((v - ya) / (yb - ya)) * (H - mt - mb);
+  const line = points.map((p, i) => `${i === 0 ? "M" : "L"}${X(spec.x(p)).toFixed(1)},${Y(spec.y(p)).toFixed(1)}`).join(" ");
+
+  const pick = (e: React.PointerEvent) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const x = ((ev.clientX - rect.left) / rect.width) * W;
-    const d = D_MIN + ((x - ml) / pw) * (D_MAX - D_MIN);
-    selectAxis(Math.round(d * 2) / 2);
+    const px = ((e.clientX - rect.left) / rect.width) * W;
+    const py = ((e.clientY - rect.top) / rect.height) * H;
+    let best: Tube | undefined;
+    let bd = Infinity;
+    for (const p of points) {
+      const d = (X(spec.x(p)) - px) ** 2 + (Y(spec.y(p)) - py) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) setSelPlies(best.plies);
   };
 
-  const constFields: { key: keyof Constants; label: string; unit: string; step: string }[] = [
-    { key: "targetEI", label: "目標EI", unit: "kN·m²", step: "0.1" },
-    { key: "E", label: "縦弾性係数 E（0°方向）", unit: "GPa", step: "1" },
-    { key: "rho", label: "CFRP密度 ρ", unit: "kg/m³", step: "10" },
-    { key: "L", label: "桁長さ L", unit: "m", step: "0.1" },
-    { key: "ply", label: "1プライ厚さ", unit: "mm", step: "0.01" },
-    { key: "minPlies", label: "最小積層数", unit: "層", step: "1" },
-  ];
-
-  const readouts: [string, string][] = selected
+  const readouts: [string, string][] = sel
     ? [
-        ["内径 Di", `${fmt(selected.Di, 2)} mm`],
-        ["外径 Do", `${fmt(selected.Do, 2)} mm`],
-        ["肉厚 t", `${fmt(selected.t, 2)} mm`],
-        ["積層数", `${selected.plies} 層`],
-        ["実際のEI", `${fmt(selected.EI, 2)} kN·m²`],
-        ["総重量", `${fmt(selected.mass, 3)} kg`],
+        ["内径 Di", `${fmt(sel.Di, 2)} mm`],
+        ["外径 Do", `${fmt(sel.Do, 2)} mm`],
+        ["肉厚 t", `${fmt(sel.t, 2)} mm`],
+        ["積層数", `${sel.plies} 層`],
+        ["剛性 EI", `${fmt(sel.EI, 2)} kN·m²`],
+        ["総重量", `${fmt(sel.mass, 3)} kg`],
       ]
     : [];
 
+  const constFields: { key: keyof Constants; label: string; unit: string; step: number }[] = [
+    { key: "E", label: "縦弾性係数 E（0°方向）", unit: "GPa", step: 1 },
+    { key: "rho", label: "密度 ρ", unit: "kg/m³", step: 10 },
+    { key: "L", label: "桁長さ L", unit: "m", step: 0.1 },
+    { key: "ply", label: "1プライ厚さ", unit: "mm", step: 0.01 },
+  ];
+
   return (
-    <div className="wrap">
+    <main className="wrap">
       <header className="appbar">
-        <h1>テールビーム桁 径と重量</h1>
+        <h1>テールビーム桁 径・重量・剛性</h1>
       </header>
 
       <div className="label">径の指定</div>
       <section className="card">
         <div className="card-head">
           <div className="segment" role="tablist" aria-label="径の指定方式">
-            <button type="button" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>
-              内径指定
-            </button>
-            <button type="button" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>
-              外径指定
-            </button>
+            <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径指定</button>
+            <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径指定</button>
           </div>
-          <div className="segment" role="tablist" aria-label="グラフの縦軸">
-            {METRICS.map((x) => (
-              <button key={x.id} type="button" aria-selected={metric === x.id} onClick={() => setMetric(x.id)}>
-                {x.label}
+          <div className="segment" role="tablist" aria-label="固定する量">
+            {GRAPHS.map((g) => (
+              <button key={g.id} role="tab" aria-selected={kind === g.id} onClick={() => setKind(g.id)}>
+                {g.tab}
               </button>
             ))}
           </div>
         </div>
 
         <div className="chart-title">
-          <strong>
-            {m.label} [{m.unit}]
-          </strong>
-          <span>
-            目標EI {constText.targetEI} kN·m² 固定
-          </span>
-          {selected && (
+          <strong>{spec.yLabel}</strong>
+          <span>{spec.fixedLabel} {fmt(fixed[kind], spec.fixedDec)} {spec.fixedUnit} 固定</span>
+          {sel && (
             <span className="point-label">
-              {axisLabel} {fmt(selected.axisD, 1)} mm → <b>{fmt(m.get(selected), m.dec)} {m.unit}</b>
+              {sel.plies}層 → <b>{fmt(spec.x(sel), spec.xDec + 1)}</b> / <b>{fmt(spec.y(sel), spec.yDec + 1)}</b>
             </span>
           )}
         </div>
@@ -156,91 +154,71 @@ export default function App() {
           ref={svgRef}
           className="chart"
           viewBox={`0 0 ${W} ${H}`}
-          role="img"
-          aria-label={`${axisLabel}に対する${m.label}のグラフ`}
-          onPointerDown={(ev) => {
-            dragging.current = true;
-            (ev.target as Element).setPointerCapture?.(ev.pointerId);
-            pointerAxis(ev);
-          }}
-          onPointerMove={(ev) => dragging.current && pointerAxis(ev)}
-          onPointerUp={() => (dragging.current = false)}
-          onPointerCancel={() => (dragging.current = false)}
+          onPointerDown={pick}
+          onPointerMove={(e) => e.buttons > 0 && pick(e)}
+          aria-label={`${spec.fixedLabel}固定のグラフ。点は積層数ごとの管`}
         >
-          {yticks.map((v) => (
-            <g key={v}>
-              <line x1={ml} x2={ml + pw} y1={Y(v)} y2={Y(v)} className="grid" />
-              <text x={ml - 8} y={Y(v) + 4} textAnchor="end" className="tick">
-                {fmt(v, v < 1 ? 2 : v < 10 ? 1 : 0)}
-              </text>
+          {niceTicks(ya, yb).map((v) => (
+            <g key={`y${v}`}>
+              <line className="grid" x1={ml} x2={W - mr} y1={Y(v)} y2={Y(v)} />
+              <text className="tick" x={ml - 6} y={Y(v) + 4} textAnchor="end">{fmt(v, spec.yDec)}</text>
             </g>
           ))}
-          {[20, 40, 60, 80, 100, 120].map((d) => (
-            <g key={d}>
-              <line x1={X(d)} x2={X(d)} y1={mt} y2={mt + ph} className="grid" />
-              <text x={X(d)} y={mt + ph + 20} textAnchor="middle" className="tick">
-                {d}
-              </text>
+          {niceTicks(xa, xb).map((v) => (
+            <g key={`x${v}`}>
+              <line className="grid" x1={X(v)} x2={X(v)} y1={mt} y2={H - mb} />
+              <text className="tick" x={X(v)} y={H - mb + 18} textAnchor="middle">{fmt(v, spec.xDec)}</text>
             </g>
           ))}
-          <line x1={ml} x2={ml + pw} y1={mt + ph} y2={mt + ph} className="axis" />
-          <line x1={ml} x2={ml} y1={mt} y2={mt + ph} className="axis" />
-          <text x={ml + pw / 2} y={H - 6} textAnchor="middle" className="axis-label">
-            {axisLabel} [mm]
+          <line className="axis" x1={ml} x2={W - mr} y1={H - mb} y2={H - mb} />
+          <line className="axis" x1={ml} x2={ml} y1={mt} y2={H - mb} />
+          <path className="curve" d={line} />
+          {points.map((p) => (
+            <circle
+              key={p.plies}
+              className={sel && p.plies === sel.plies ? "sel" : "pt"}
+              cx={X(spec.x(p))}
+              cy={Y(spec.y(p))}
+              r={sel && p.plies === sel.plies ? 6 : 4}
+            />
+          ))}
+          {sel && (
+            <text className="best-label" x={X(spec.x(sel)) + 10} y={Y(spec.y(sel)) - 10}>
+              {sel.plies}層
+            </text>
+          )}
+          <text className="axis-label" x={(ml + W - mr) / 2} y={H - 6} textAnchor="middle">
+            {kind === "diameter" ? spec.xLabel : `${mode === "inner" ? "内径 Di" : "外径 Do"} [mm]`}
           </text>
-          {points.length > 1 && <path d={path} className="curve" />}
-          {best && (
-            <g>
-              <circle cx={X(best.axisD)} cy={Y(m.get(best))} r={7} className="best" />
-              <text x={X(best.axisD) - 40} y={Y(m.get(best)) + 30} textAnchor="start" className="best-label">
-                最軽量 {axisLabel} {fmt(best.axisD, 1)} mm・{fmt(best.mass, 3)} kg
-              </text>
-            </g>
-          )}
-          {selected && (
-            <g>
-              <line x1={X(selected.axisD)} x2={X(selected.axisD)} y1={Y(m.get(selected))} y2={mt + ph} className="sel-line" />
-              <circle cx={X(selected.axisD)} cy={Y(m.get(selected))} r={7} className="sel" />
-            </g>
-          )}
         </svg>
 
         <div className="diameter-row">
-          <label htmlFor="diameterRange">{axisLabel}</label>
+          <label htmlFor="fixed">{spec.fixedLabel}</label>
           <input
-            id="diameterRange"
+            id="fixed"
             type="range"
-            min={D_MIN}
-            max={D_MAX}
-            step={0.5}
-            value={selected ? selected.axisD : D_MIN}
-            onChange={(ev) => selectAxis(parseFloat(ev.target.value))}
+            min={spec.fixedMin}
+            max={spec.fixedMax}
+            step={spec.fixedStep}
+            value={fixed[kind]}
+            onChange={(e) => setFixed({ ...fixed, [kind]: Number(e.target.value) })}
           />
           <span className="diameter-num">
             <input
               type="number"
-              inputMode="decimal"
-              min={D_MIN}
-              max={D_MAX}
-              step={0.5}
-              aria-label={`${axisLabel} mm`}
-              value={selected ? Math.round(selected.axisD * 10) / 10 : ""}
-              onChange={(ev) => {
-                const v = parseFloat(ev.target.value);
-                if (Number.isFinite(v)) selectAxis(v);
-              }}
+              min={spec.fixedMin}
+              max={spec.fixedMax}
+              step={spec.fixedStep}
+              value={fixed[kind]}
+              onChange={(e) => setFixed({ ...fixed, [kind]: Number(e.target.value) })}
+              aria-label={`${spec.fixedLabel}の値`}
             />
-            mm
+            {spec.fixedUnit}
           </span>
-          {best && (
-            <button type="button" className="best-button" onClick={() => selectAxis(best.axisD)}>
-              最軽量点へ
-            </button>
-          )}
         </div>
       </section>
 
-      <div className="label">選んだ管</div>
+      <div className="label">選んだ点の管</div>
       <section className="card rows" aria-label="選んだ管の値">
         {readouts.map(([k, v]) => (
           <div className="row" key={k}>
@@ -256,24 +234,24 @@ export default function App() {
           {constFields.map((f) => (
             <div className="const" key={f.key}>
               <label htmlFor={`c-${f.key}`}>{f.label}</label>
-              <div className="const-in">
+              <span className="const-in">
                 <input
                   id={`c-${f.key}`}
                   type="number"
-                  inputMode="decimal"
                   step={f.step}
-                  value={constText[f.key]}
-                  onChange={(ev) => setConstText((s) => ({ ...s, [f.key]: ev.target.value }))}
+                  value={c[f.key]}
+                  onChange={(e) => setC({ ...c, [f.key]: Number(e.target.value) })}
                 />
                 <span>{f.unit}</span>
-              </div>
+              </span>
             </div>
           ))}
         </div>
         <p className="note">
-          肉厚は目標EIから逆算し、積層数に切り上げます。0°繊維のみの円管の概算で、局部座屈・楕円化・ねじれ・接合部は未考慮です。
+          点は積層数が整数の管だぞ。固定する量のスライダーを動かすと、グラフ自体が変わるな。
+          局所座屈・断面のつぶれ・ねじり・継手は考えていないぞ。
         </p>
       </section>
-    </div>
+    </main>
   );
 }

@@ -43,6 +43,7 @@ button:active { transform: scale(0.97); }
 .chart .tick { font-size: 13px; fill: var(--soft); font-variant-numeric: tabular-nums; }
 .chart .axis-label { font-size: 13px; fill: var(--soft); }
 .chart .curve { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart .pt { fill: #fff; stroke: var(--accent); stroke-width: 2; }
 .chart .sel { fill: var(--error); stroke: #fff; stroke-width: 2.5; }
 .chart .sel-line { stroke: var(--error); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .chart .best { fill: var(--good); stroke: #fff; stroke-width: 2.5; }
