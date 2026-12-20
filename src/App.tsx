@@ -61,8 +61,15 @@ export default function App() {
   const svgRef = useRef<SVGSVGElement>(null);
 
   const spec = GRAPHS.find((g) => g.id === kind)!;
-  const points = useMemo(() => pointsFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
-  const curve = useMemo(() => curveFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
+  const inRange = (t: Tube) => kind === "diameter" || (t.axisD >= 20 && t.axisD <= 120);
+  const points = useMemo(
+    () => pointsFor(kind, fixed[kind], mode, c).filter(inRange),
+    [kind, fixed, mode, c],
+  );
+  const curve = useMemo(
+    () => curveFor(kind, fixed[kind], mode, c).filter(inRange),
+    [kind, fixed, mode, c],
+  );
   const sel = points.find((p) => p.plies === selPlies) ?? points[0];
 
   const W = 560;
@@ -79,8 +86,8 @@ export default function App() {
   const yMax = Math.max(...ys);
   const xPad = (xMax - xMin) * 0.06 || 1;
   const yPad = (yMax - yMin) * 0.08 || 1;
-  const xa = xMin - xPad;
-  const xb = xMax + xPad;
+  const xa = kind === "diameter" ? xMin - xPad : 20;
+  const xb = kind === "diameter" ? xMax + xPad : 120;
   const ya = Math.max(0, yMin - yPad);
   const yb = yMax + yPad;
   const X = (v: number) => ml + ((v - xa) / (xb - xa)) * (W - ml - mr);
