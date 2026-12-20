@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { pointsFor, type Constants, type DiameterMode, type FixedKind, type Tube } from "./calc";
+import { curveFor, pointsFor, type Constants, type DiameterMode, type FixedKind, type Tube } from "./calc";
 
 const fmt = (v: number, dec: number) =>
   v.toLocaleString("ja-JP", { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -62,6 +62,7 @@ export default function App() {
 
   const spec = GRAPHS.find((g) => g.id === kind)!;
   const points = useMemo(() => pointsFor(kind, fixed[kind], kind === "diameter" ? mode : "inner", c), [kind, fixed, mode, c]);
+  const curve = useMemo(() => curveFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
   const sel = points.find((p) => p.plies === selPlies) ?? points[0];
 
   const W = 560;
@@ -84,7 +85,7 @@ export default function App() {
   const yb = yMax + yPad;
   const X = (v: number) => ml + ((v - xa) / (xb - xa)) * (W - ml - mr);
   const Y = (v: number) => H - mb - ((v - ya) / (yb - ya)) * (H - mt - mb);
-  const line = points.map((p, i) => i === 0 ? `M${X(spec.x(p)).toFixed(1)},${Y(spec.y(p)).toFixed(1)}` : `H${X(spec.x(p)).toFixed(1)} V${Y(spec.y(p)).toFixed(1)}`).join(" ");
+  const line = curve.map((p, i) => `${i === 0 ? "M" : "L"}${X(spec.x(p)).toFixed(1)},${Y(spec.y(p)).toFixed(1)}`).join(" ");
 
   const pick = (e: React.PointerEvent) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -250,7 +251,7 @@ export default function App() {
           ))}
         </div>
         <p className="note">
-          点は積層数が整数の管だぞ。固定する量のスライダーを動かすと、グラフ自体が変わるな。
+          点は積層数が整数の管で、曲線は肉厚が連続にできると仮定した線だぞ。固定する量のスライダーを動かすと、グラフ自体が変わるな。
           局所座屈・断面のつぶれ・ねじり・継手は考えていないぞ。
         </p>
       </section>

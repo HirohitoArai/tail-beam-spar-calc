@@ -101,3 +101,38 @@ export function pointsFor(kind: FixedKind, fixedValue: number, mode: DiameterMod
   if (kind === "mass") return pointsMassFixed(fixedValue, mode, c);
   return pointsStiffnessFixed(fixedValue, mode, c);
 }
+
+/** 肉厚が連続にできると仮定した曲線。整数の点はこの曲線の上に乗る */
+export function curveFor(kind: FixedKind, fixedValue: number, mode: DiameterMode, c: Constants): Tube[] {
+  const out: Tube[] = [];
+  const N = 240;
+  for (let i = 0; i <= N; i++) {
+    const t = c.ply + ((MAX_PLIES - 1) * c.ply * i) / N;
+    let Di: number;
+    let Do: number;
+    if (kind === "diameter") {
+      Di = mode === "inner" ? fixedValue : fixedValue - 2 * t;
+      Do = mode === "inner" ? fixedValue + 2 * t : fixedValue;
+    } else if (kind === "mass") {
+      const A = (fixedValue / (c.rho * c.L)) * 1e6;
+      Di = A / (Math.PI * t) - t;
+      Do = Di + 2 * t;
+    } else {
+      const targetI = (fixedValue * 1e6) / c.E;
+      let lo = 0.1;
+      let hi = 1000;
+      const Iat = (d: number) => (Math.PI / 64) * ((d + 2 * t) ** 4 - d ** 4);
+      if (Iat(hi) < targetI) continue;
+      for (let j = 0; j < 60; j++) {
+        const mid = (lo + hi) / 2;
+        if (Iat(mid) < targetI) lo = mid;
+        else hi = mid;
+      }
+      Di = (lo + hi) / 2;
+      Do = Di + 2 * t;
+    }
+    if (Di <= 0) continue;
+    out.push(withAxis(tubeFromDiDo(Di, Do, t / c.ply, c), kind === "diameter" ? mode : "inner"));
+  }
+  return out;
+}
