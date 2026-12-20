@@ -61,7 +61,7 @@ export default function App() {
   const svgRef = useRef<SVGSVGElement>(null);
 
   const spec = GRAPHS.find((g) => g.id === kind)!;
-  const points = useMemo(() => pointsFor(kind, fixed[kind], kind === "diameter" ? mode : "inner", c), [kind, fixed, mode, c]);
+  const points = useMemo(() => pointsFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
   const curve = useMemo(() => curveFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
   const sel = points.find((p) => p.plies === selPlies) ?? points[0];
 
@@ -185,19 +185,17 @@ export default function App() {
             </text>
           )}
           <text className="axis-label" x={(ml + W - mr) / 2} y={H - 6} textAnchor="middle">
-            {kind === "diameter" ? spec.xLabel : "内径 Di [mm]"}
+            {kind === "diameter" ? spec.xLabel : `${mode === "inner" ? "内径 Di" : "外径 Do"} [mm]`}
           </text>
         </svg>
 
-        {kind === "diameter" && (
-          <div className="slider-option">
+        <div className="slider-option">
             <span>径の指定</span>
             <div className="segment small" role="tablist" aria-label="径の指定方式">
               <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径</button>
               <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径</button>
             </div>
-          </div>
-        )}
+        </div>
         <div className="diameter-row">
           <label htmlFor="fixed">{spec.fixedLabel}</label>
           <input

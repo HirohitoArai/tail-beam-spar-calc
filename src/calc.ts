@@ -132,7 +132,7 @@ export function curveFor(kind: FixedKind, fixedValue: number, mode: DiameterMode
       Do = Di + 2 * t;
     }
     if (Di <= 0) continue;
-    out.push(withAxis(tubeFromDiDo(Di, Do, t / c.ply, c), kind === "diameter" ? mode : "inner"));
+    out.push(withAxis(tubeFromDiDo(Di, Do, t / c.ply, c), mode));
   }
   return out;
 }
