@@ -95,3 +95,7 @@ input:focus-visible, button:focus-visible {
   .const-in input { width: 88px; }
   .const-in span { min-width: 38px; }
 }
+
+.slider-option { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--soft); font-size: 13px; }
+.segment.small { padding: 3px; }
+.segment.small button { flex: none; min-height: 36px; padding: 4px 14px; font-size: 13px; }

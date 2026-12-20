@@ -128,12 +128,6 @@ export default function App() {
       <div className="label">グラフ</div>
       <section className="card">
         <div className="card-head">
-          {kind === "diameter" && (
-            <div className="segment" role="tablist" aria-label="径の指定方式">
-              <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径指定</button>
-              <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径指定</button>
-            </div>
-          )}
           <div className="segment" role="tablist" aria-label="固定する量">
             {GRAPHS.map((g) => (
               <button key={g.id} role="tab" aria-selected={kind === g.id} onClick={() => setKind(g.id)}>
@@ -195,6 +189,15 @@ export default function App() {
           </text>
         </svg>
 
+        {kind === "diameter" && (
+          <div className="slider-option">
+            <span>径の指定</span>
+            <div className="segment small" role="tablist" aria-label="径の指定方式">
+              <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径</button>
+              <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径</button>
+            </div>
+          </div>
+        )}
         <div className="diameter-row">
           <label htmlFor="fixed">{spec.fixedLabel}</label>
           <input
