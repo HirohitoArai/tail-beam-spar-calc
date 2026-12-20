@@ -61,7 +61,7 @@ export default function App() {
   const svgRef = useRef<SVGSVGElement>(null);
 
   const spec = GRAPHS.find((g) => g.id === kind)!;
-  const points = useMemo(() => pointsFor(kind, fixed[kind], mode, c), [kind, fixed, mode, c]);
+  const points = useMemo(() => pointsFor(kind, fixed[kind], kind === "diameter" ? mode : "inner", c), [kind, fixed, mode, c]);
   const sel = points.find((p) => p.plies === selPlies) ?? points[0];
 
   const W = 560;
@@ -84,7 +84,7 @@ export default function App() {
   const yb = yMax + yPad;
   const X = (v: number) => ml + ((v - xa) / (xb - xa)) * (W - ml - mr);
   const Y = (v: number) => H - mb - ((v - ya) / (yb - ya)) * (H - mt - mb);
-  const line = points.map((p, i) => `${i === 0 ? "M" : "L"}${X(spec.x(p)).toFixed(1)},${Y(spec.y(p)).toFixed(1)}`).join(" ");
+  const line = points.map((p, i) => i === 0 ? `M${X(spec.x(p)).toFixed(1)},${Y(spec.y(p)).toFixed(1)}` : `H${X(spec.x(p)).toFixed(1)} V${Y(spec.y(p)).toFixed(1)}`).join(" ");
 
   const pick = (e: React.PointerEvent) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -124,13 +124,15 @@ export default function App() {
         <h1>テールビーム桁 径・重量・剛性</h1>
       </header>
 
-      <div className="label">径の指定</div>
+      <div className="label">グラフ</div>
       <section className="card">
         <div className="card-head">
-          <div className="segment" role="tablist" aria-label="径の指定方式">
-            <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径指定</button>
-            <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径指定</button>
-          </div>
+          {kind === "diameter" && (
+            <div className="segment" role="tablist" aria-label="径の指定方式">
+              <button role="tab" aria-selected={mode === "inner"} onClick={() => setMode("inner")}>内径指定</button>
+              <button role="tab" aria-selected={mode === "outer"} onClick={() => setMode("outer")}>外径指定</button>
+            </div>
+          )}
           <div className="segment" role="tablist" aria-label="固定する量">
             {GRAPHS.map((g) => (
               <button key={g.id} role="tab" aria-selected={kind === g.id} onClick={() => setKind(g.id)}>
@@ -188,7 +190,7 @@ export default function App() {
             </text>
           )}
           <text className="axis-label" x={(ml + W - mr) / 2} y={H - 6} textAnchor="middle">
-            {kind === "diameter" ? spec.xLabel : `${mode === "inner" ? "内径 Di" : "外径 Do"} [mm]`}
+            {kind === "diameter" ? spec.xLabel : "内径 Di [mm]"}
           </text>
         </svg>
 
@@ -199,7 +201,7 @@ export default function App() {
             type="range"
             min={spec.fixedMin}
             max={spec.fixedMax}
-            step={spec.fixedStep}
+            step={kind === "diameter" ? 2 * c.ply : spec.fixedStep}
             value={fixed[kind]}
             onChange={(e) => setFixed({ ...fixed, [kind]: Number(e.target.value) })}
           />
@@ -208,7 +210,7 @@ export default function App() {
               type="number"
               min={spec.fixedMin}
               max={spec.fixedMax}
-              step={spec.fixedStep}
+              step={kind === "diameter" ? 2 * c.ply : spec.fixedStep}
               value={fixed[kind]}
               onChange={(e) => setFixed({ ...fixed, [kind]: Number(e.target.value) })}
               aria-label={`${spec.fixedLabel}の値`}
